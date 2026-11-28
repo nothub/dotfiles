@@ -2,6 +2,7 @@
 
 set -eu
 
+# renovate: datasource=docker depName=gcr.io/cadvisor/cadvisor
 VERSION=v0.49.1
 
 docker rm -f cadvisor
