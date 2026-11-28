@@ -3,7 +3,7 @@
 set -eu -o pipefail
 
 readonly COMMANDS=(
-    shrink '<path>...' 'shrink video files in place (libx265), keeps original if not smaller'
+    shrink '<path>...' 'shrink video (libx265), mp3 and ogg files into <name>-shrink.<ext>, dropped if not smaller'
     label '<text> <path>...' 'burn a text label onto video(s)'
     mbpm '<path>...' 'report MB/min bitrate density for video files'
     gif '<path>...' 'convert video to GIF, staying under 5MB'
@@ -85,6 +85,33 @@ expand_video_paths() {
     done
 }
 
+is_shrinkable_audio_file() {
+    case "${1##*.}" in
+        mp3 | MP3 | ogg | OGG)
+            return 0
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+}
+
+# like expand_video_paths, plus the audio formats shrink_one handles
+expand_shrink_paths() {
+    local arg path
+    for arg in "$@"; do
+        path="$(realpath "${arg}")"
+        if test -f "${path}" && is_shrinkable_audio_file "${path}"; then
+            printf '%s\n' "${path}"
+        elif test -d "${path}"; then
+            expand_video_paths "${path}"
+            find "${path}" -type f \( -iname '*.mp3' -o -iname '*.ogg' \)
+        else
+            expand_video_paths "${path}"
+        fi
+    done
+}
+
 # resolves <path>... to files, recursing into directories, with no extension filtering
 expand_any_paths() {
     local arg path
@@ -101,12 +128,41 @@ expand_any_paths() {
 }
 
 shrink_one() {
-    local orig_file="$1" base_file temp_file
+    local orig_file="$1" base_file out_file codec_args
     base_file="${orig_file%.*}"
-    temp_file="${base_file}-shrink.mp4"
 
-    if test "${orig_file}" = "${temp_file}"; then
-        echo >&2 "ignoring generated file: ${orig_file}"
+    # -map 0:v? carries mp3 cover art
+    case "${orig_file##*.}" in
+        mp3 | MP3)
+            out_file="${base_file}-shrink.mp3"
+            codec_args=(-map 0:a -map 0:v? -c:v copy -c:a libmp3lame -q:a 5)
+            ;;
+        ogg | OGG)
+            out_file="${base_file}-shrink.ogg"
+            codec_args=(-map 0:a -c:a libvorbis -q:a 3)
+            ;;
+        *)
+            out_file="${base_file}-shrink.mp4"
+            codec_args=(
+                -map 0:v:0
+                -map 0:a?
+                -map 0:s?
+                -c:v libx265 -crf 26 -preset medium
+                -c:a aac -b:a 160k
+                -c:s mov_text
+                -movflags +faststart
+            )
+            ;;
+    esac
+
+    case "${base_file}" in
+        *-shrink)
+            echo >&2 "ignoring generated file: ${orig_file}"
+            return 0
+            ;;
+    esac
+    if test -e "${out_file}"; then
+        echo >&2 "already shrunk, skipping: ${orig_file}"
         return 0
     fi
 
@@ -114,35 +170,28 @@ shrink_one() {
 
     ffmpeg -hide_banner -loglevel warning -stats -stats_period 1 \
         -i "${orig_file}" \
-        -map 0:v:0 \
-        -map 0:a? \
-        -map 0:s? \
-        -c:v libx265 -crf 26 -preset medium \
-        -c:a aac -b:a 160k \
-        -c:s mov_text \
-        -movflags +faststart \
-        "${temp_file}"
+        "${codec_args[@]}" \
+        "${out_file}"
 
-    if ! ffprobe -v error "${temp_file}" > /dev/null 2>&1; then
-        echo >&2 "generated file is invalid, keeping original: ${orig_file}"
-        rm -f "${temp_file}"
+    if ! ffprobe -v error "${out_file}" > /dev/null 2>&1; then
+        echo >&2 "generated file is invalid, removing: ${out_file}"
+        rm -f "${out_file}"
         return 1
     fi
 
-    local orig_bytes temp_bytes orig_size temp_size
+    local orig_bytes out_bytes orig_size out_size
     orig_bytes="$(wc -c < "${orig_file}")"
-    temp_bytes="$(wc -c < "${temp_file}")"
+    out_bytes="$(wc -c < "${out_file}")"
     orig_size="$(du -h "${orig_file}" | awk '{print $1;}')"
-    temp_size="$(du -h "${temp_file}" | awk '{print $1;}')"
+    out_size="$(du -h "${out_file}" | awk '{print $1;}')"
 
-    if test "${temp_bytes}" -ge "${orig_bytes}"; then
-        printf >&2 "not smaller: %s -> %s, keeping original\n" "${orig_size}" "${temp_size}"
-        rm -f "${temp_file}"
+    if test "${out_bytes}" -ge "${orig_bytes}"; then
+        printf >&2 "not smaller: %s -> %s, removing: %s\n" "${orig_size}" "${out_size}" "${out_file}"
+        rm -f "${out_file}"
         return 0
     fi
 
-    printf >&2 "shrunk from %s to %s\n" "${orig_size}" "${temp_size}"
-    mv -vf "${temp_file}" "${orig_file}"
+    printf >&2 "shrunk from %s to %s: %s\n" "${orig_size}" "${out_size}" "${out_file}"
 }
 
 cmd_shrink() {
@@ -150,7 +199,7 @@ cmd_shrink() {
     local file
     while IFS= read -r file; do
         shrink_one "${file}"
-    done < <(expand_video_paths "$@")
+    done < <(expand_shrink_paths "$@")
 }
 
 # measures the pixel width of the label at ref_fontsize by rendering it onto a
