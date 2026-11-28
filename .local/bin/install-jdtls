@@ -12,7 +12,7 @@ finally() {
 }
 
 # renovate: datasource=github-tags depName=eclipse-jdtls/eclipse.jdt.ls extractVersion=^v(?<version>.+)$
-jdtls_version="1.43.0"
+jdtls_version="1.63.0"
 runtime_dir="${HOME}/.local/share/jdtls-runtime"
 
 work_dir="$(mktemp -d)"
