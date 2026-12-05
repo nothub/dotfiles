@@ -33,10 +33,6 @@ fi
 
 alias rg="rg --hidden --max-columns=1000"
 
-alias ssh-copy-id-pass="ssh-copy-id -o PreferredAuthentications=password -o PubkeyAuthentication=no"
-
-alias ssh-pass="ssh -o PreferredAuthentications=password -o PubkeyAuthentication=no"
-
 alias path='echo $PATH | sed -e "s/:/\n/g"'
 
 alias cal="ncal -b -M"
@@ -48,6 +44,10 @@ alias pip="pip3"
 # need to set $TERM for these, otherwise some stuff breaks
 alias ssh="TERM=xterm-256color ssh"
 alias vagrant="TERM=xterm-256color vagrant"
+
+alias ssh-copy-id-pass="ssh-copy-id -o PreferredAuthentications=password -o PubkeyAuthentication=no"
+alias ssh-pass="ssh -o PreferredAuthentications=password -o PubkeyAuthentication=no"
+alias ssh-unsafe-algo="ssh -o KexAlgorithms=sntrup761x25519-sha512"
 
 alias icat="kitty +kitten icat"
 
