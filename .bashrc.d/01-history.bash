@@ -2,7 +2,8 @@
 # shellcheck source=/dev/null
 
 HISTCONTROL=ignoreboth
-HISTSIZE=4096
+HISTSIZE=100000
+HISTIGNORE='l:ll:ls:cd:pwd:realpath:exit:history'
 HISTTIMEFORMAT='%F %T '
 
 shopt -s histappend
