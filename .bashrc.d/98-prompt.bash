@@ -35,9 +35,10 @@ __prompt_command() {
     local infos
     infos=()
 
-    if command -v pstree > /dev/null && pstree -ls $$ \
-        | sed -E 's/-+-pstree.*//' \
-        | head -1 | sed 's/---bash-+-grep//' \
+    # pstree runs alone, as pipeline siblings would show up in its output
+    local tree
+    if command -v pstree > /dev/null && tree="$(pstree -ls $$)" \
+        && sed -E -e 's/---bash(-\+-.*|---pstree)$//' -e 's/---ghostty---sh$/---ghostty/' <<< "${tree%%$'\n'*}" \
         | grep -qE '(---sh|---bash|---csh|---dash|---fish|---ksh|---osh|---tcsh|---zsh)'; then
         infos+=("nested")
     fi
