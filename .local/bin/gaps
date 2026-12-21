@@ -1,0 +1,20 @@
+#!/usr/bin/env sh
+
+# https://github.com/nothub/xfwm4-gaps
+
+set -eu
+
+if test "$(xfconf-query -c xfwm4 -p /general/gaps_inner)" = "0"; then
+    echo "gaps on" >&2
+    xfconf-query -c xfwm4 -p /general/gaps_inner -n -t int -s 4
+    xfconf-query -c xfwm4 -p /general/gaps_outer -n -t int -s 8
+    xfconf-query -c xfwm4 -p /general/gaps_maxed -n -t bool -s true
+else
+    echo "gaps off" >&2
+    xfconf-query -c xfwm4 -p /general/gaps_inner -n -t int -s 0
+    xfconf-query -c xfwm4 -p /general/gaps_outer -n -t int -s 0
+    xfconf-query -c xfwm4 -p /general/gaps_maxed -n -t bool -s false
+fi
+
+# reload, as xfwm4 asks the session manager not to restart it after SIGTERM
+pkill -HUP -x xfwm4
