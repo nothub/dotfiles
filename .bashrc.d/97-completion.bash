@@ -2,6 +2,17 @@
 # shellcheck source=/dev/null
 
 bind 'set completion-ignore-case on'
+bind 'set completion-map-case on'
+bind 'set show-all-if-ambiguous on'
+bind 'set colored-stats on'
+bind 'set colored-completion-prefix on'
+bind 'set mark-symlinked-directories on'
+bind 'set skip-completed-text on'
+bind '"\e[A": history-search-backward'
+bind '"\e[B": history-search-forward'
+bind Space:magic-space
+
+shopt -s no_empty_cmd_completion
 
 if shopt -oq posix; then return; fi
 
