@@ -63,7 +63,7 @@ is_video_file() {
 expand_video_paths() {
     local arg path
     for arg in "$@"; do
-        path="$(realpath "${arg}")"
+        path="$(realpath "${arg}")" || continue
         if test -f "${path}"; then
             if is_video_file "${path}"; then
                 printf '%s\n' "${path}"
@@ -100,7 +100,7 @@ is_shrinkable_audio_file() {
 expand_shrink_paths() {
     local arg path
     for arg in "$@"; do
-        path="$(realpath "${arg}")"
+        path="$(realpath "${arg}")" || continue
         if test -f "${path}" && is_shrinkable_audio_file "${path}"; then
             printf '%s\n' "${path}"
         elif test -d "${path}"; then
@@ -116,7 +116,7 @@ expand_shrink_paths() {
 expand_any_paths() {
     local arg path
     for arg in "$@"; do
-        path="$(realpath "${arg}")"
+        path="$(realpath "${arg}")" || continue
         if test -f "${path}"; then
             printf '%s\n' "${path}"
         elif test -d "${path}"; then
@@ -169,10 +169,14 @@ shrink_one() {
     echo >&2 "shrinking: ${orig_file}"
 
     # stdin is the caller's path list, which ffmpeg would read as keyboard commands
-    ffmpeg -nostdin -hide_banner -loglevel warning -stats -stats_period 1 \
+    if ! ffmpeg -nostdin -hide_banner -loglevel warning -stats -stats_period 1 \
         -i "${orig_file}" \
         "${codec_args[@]}" \
-        "${out_file}"
+        "${out_file}"; then
+        echo >&2 "failed to shrink: ${orig_file}"
+        rm -f "${out_file}"
+        return 1
+    fi
 
     if ! ffprobe -v error "${out_file}" > /dev/null 2>&1; then
         echo >&2 "generated file is invalid, removing: ${out_file}"
@@ -197,10 +201,11 @@ shrink_one() {
 
 cmd_shrink() {
     test "$#" -ge 1 || usage_error "shrink: expected at least one path"
-    local file
+    local file status=0
     while IFS= read -r file; do
-        shrink_one "${file}"
+        shrink_one "${file}" || status=1
     done < <(expand_shrink_paths "$@")
+    return "${status}"
 }
 
 # measures the pixel width of the label at ref_fontsize by rendering it onto a
@@ -224,15 +229,20 @@ label_one() {
         return 0
     fi
 
+    if test -e "${out_file}"; then
+        echo >&2 "already exists: ${out_file}"
+        return 1
+    fi
+
     echo >&2 "labeling: ${orig_file}"
 
     local ref_fontsize=200
     local video_size video_width video_height target_width text_width fontsize
-    video_size="$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 "${orig_file}")"
+    video_size="$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 "${orig_file}")" || return 1
     video_width="${video_size%x*}"
     video_height="${video_size#*x}"
     target_width=$(awk -v w="${video_width}" 'BEGIN { printf "%d", w * 0.9 }')
-    text_width="$(measured_width "${text_file}" "${ref_fontsize}")"
+    text_width="$(measured_width "${text_file}" "${ref_fontsize}")" || return 1
     fontsize=$(awk -v ref="${ref_fontsize}" -v mw="${text_width}" -v tw="${target_width}" -v maxh="${video_height}" '
         BEGIN {
             size = (ref * tw / mw) + 0.5
@@ -244,7 +254,10 @@ label_one() {
     ffmpeg -nostdin -hide_banner -loglevel warning -stats -stats_period 1 \
         -i "${orig_file}" \
         -vf "drawtext=textfile='${text_file}':expansion=none:fontcolor=white@0.6:fontsize=${fontsize}:x=w-tw-30:y=h-th-20" \
-        "${out_file}"
+        "${out_file}" || {
+        rm -f "${out_file}"
+        return 1
+    }
 }
 
 cmd_label() {
@@ -257,10 +270,15 @@ cmd_label() {
     trap 'rm -f "${text_file}"' EXIT
     printf '%s' "${text}" > "${text_file}"
 
-    local file
+    local file status=0
     while IFS= read -r file; do
-        label_one "${text_file}" "${file}"
+        # `if` turns off set -e inside label_one, so it has to return on errors itself
+        if ! label_one "${text_file}" "${file}"; then
+            echo >&2 "failed to label: ${file}"
+            status=1
+        fi
     done < <(expand_video_paths "$@")
+    return "${status}"
 }
 
 mbpm_analyze() {
@@ -326,8 +344,11 @@ gif_convert() {
 
     for fps in "${fps_list[@]}"; do
         for width in "${width_list[@]}"; do
-            ffmpeg -nostdin -y -i "${input}" -vf "fps=${fps},scale=${width}:-1:flags=lanczos,palettegen=stats_mode=diff" "${palette}" > /dev/null 2>&1 || exit 1
-            ffmpeg -nostdin -y -i "${input}" -i "${palette}" -filter_complex "fps=${fps},scale=${width}:-1:flags=lanczos[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=3" "${output}" > /dev/null 2>&1 || exit 1
+            ffmpeg -nostdin -y -i "${input}" -vf "fps=${fps},scale=${width}:-1:flags=lanczos,palettegen=stats_mode=diff" "${palette}" > /dev/null 2>&1 || return 1
+            ffmpeg -nostdin -y -i "${input}" -i "${palette}" -filter_complex "fps=${fps},scale=${width}:-1:flags=lanczos[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=3" "${output}" > /dev/null 2>&1 || {
+                rm -f "${palette}"
+                return 1
+            }
             size=$(stat -c%s "${output}")
             if test "${size}" -le "${max_bytes}"; then
                 echo "Created: ${output}"
@@ -344,40 +365,52 @@ gif_convert() {
     if test "${ok}" -eq 0; then
         echo "Could not get below 5 MB with current fallback settings."
         echo "Last size: $((size / 1024)) KB"
-        exit 1
+        return 1
     fi
 }
 
 cmd_gif() {
     test "$#" -ge 1 || usage_error "gif: expected at least one path"
-    local file
+    local file status=0
     # unlike the other subcommands, upstream video-to-gif never filtered
     # directory contents by extension; kept as-is here
     while IFS= read -r file; do
-        gif_convert "${file}"
+        if ! gif_convert "${file}"; then
+            echo >&2 "failed to convert to gif: ${file}"
+            status=1
+        fi
     done < <(expand_any_paths "$@")
+    return "${status}"
 }
 
 cmd_to_mp3() {
     test "$#" -ge 1 || usage_error "to-mp3: expected at least one path"
-    local file
+    local file status=0
     for file in "$@"; do
-        ffmpeg -loglevel warning -stats -stats_period 1 \
+        if ! ffmpeg -loglevel warning -stats -stats_period 1 \
             -i "${file}" \
             -vn -acodec libmp3lame -q:a 2 -y \
-            "${file%.*}.mp3"
+            "${file%.*}.mp3"; then
+            echo >&2 "failed to convert to mp3: ${file}"
+            status=1
+        fi
     done
+    return "${status}"
 }
 
 cmd_to_ogg() {
     test "$#" -ge 1 || usage_error "to-ogg: expected at least one path"
-    local file
+    local file status=0
     for file in "$@"; do
-        ffmpeg -loglevel warning -stats -stats_period 1 \
+        if ! ffmpeg -loglevel warning -stats -stats_period 1 \
             -i "${file}" \
             -vn -acodec libvorbis -y \
-            "${file%.mp4}.ogg"
+            "${file%.mp4}.ogg"; then
+            echo >&2 "failed to convert to ogg: ${file}"
+            status=1
+        fi
     done
+    return "${status}"
 }
 
 cmd_cut() {
