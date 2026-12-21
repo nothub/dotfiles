@@ -42,7 +42,11 @@ usage_error() {
     exit 2
 }
 
+# output still being written; ffmpeg finalizes it on ctrl+c, so it would pass for a complete file
+partial_file=''
+
 on_interrupt() {
+    test -z "${partial_file}" || rm -f "${partial_file}"
     echo >&2 "ffwrap: interrupted"
     exit 130
 }
@@ -168,6 +172,7 @@ shrink_one() {
 
     echo >&2 "shrinking: ${orig_file}"
 
+    partial_file="${out_file}"
     # stdin is the caller's path list, which ffmpeg would read as keyboard commands
     if ! ffmpeg -nostdin -hide_banner -loglevel warning -stats -stats_period 1 \
         -i "${orig_file}" \
@@ -196,6 +201,7 @@ shrink_one() {
         return 0
     fi
 
+    partial_file=''
     printf >&2 "shrunk from %s to %s: %s\n" "${orig_size}" "${out_size}" "${out_file}"
 }
 
@@ -251,6 +257,7 @@ label_one() {
             printf "%d", size
         }')
 
+    partial_file="${out_file}"
     ffmpeg -nostdin -hide_banner -loglevel warning -stats -stats_period 1 \
         -i "${orig_file}" \
         -vf "drawtext=textfile='${text_file}':expansion=none:fontcolor=white@0.6:fontsize=${fontsize}:x=w-tw-30:y=h-th-20" \
@@ -258,6 +265,7 @@ label_one() {
         rm -f "${out_file}"
         return 1
     }
+    partial_file=''
 }
 
 cmd_label() {
