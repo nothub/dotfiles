@@ -42,6 +42,10 @@ export ANSIBLE_STDOUT_CALLBACK="yaml"
 
 export MC_EULA="true"
 
+# /tmp is a tmpfs; keep Claude Code's scratch files on disk.
+# Aged out by ~/.config/user-tmpfiles.d/claude.conf
+export CLAUDE_CODE_TMPDIR="${HOME}/.cache/claude-tmp"
+
 # spyware opt-out
 export DO_NOT_TRACK="1"
 export GOTELEMETRY="off"
