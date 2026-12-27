@@ -1,28 +1,9 @@
 #!/usr/bin/env bash
 
-set -o errexit
-set -o nounset
-set -o pipefail
+set -eu -o pipefail
 
-args=("${@:-"${PWD}"}")
-
-cloc \
-    --exclude-content='\.git' \
-    --exclude-content='\.gitattributes$' \
-    --exclude-content='\.gitignore$' \
-    \
-    --exclude-content='\.devbox' \
-    --exclude-content='devbox.json$' \
-    --exclude-content='devbox.lock$' \
-    \
-    --exclude-content='\.idea' \
-    --exclude-content='\.iml$' \
-    --exclude-content='\.vscode' \
-    \
-    --exclude-content='\.terraform' \
-    \
-    --exclude-content='build' \
-    --exclude-content='dist' \
-    --exclude-content='out' \
-    \
-    "${args[@]}"
+exec cloc \
+    --exclude-dir='.devbox,.idea,.vscode,.terraform,build,dist,out,target' \
+    --not-match-f='^devbox\.(json|lock)$|\.iml$' \
+    --exclude-lang='AsciiDoc,CSV,INI,JSON,JSON5,Markdown,Properties,reStructuredText,SVG,Text,TOML,XML,YAML' \
+    "${@:-.}"
