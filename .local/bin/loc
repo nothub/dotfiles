@@ -2,8 +2,27 @@
 
 set -eu -o pipefail
 
-exec cloc \
+# cloc has no option for the column order. tables with other columns
+# (e.g. --diff, --fmt=2) and other formats (e.g. --csv) pass through as they are
+reorder_columns() {
+    awk '
+        /^Language +files +blank +comment +code$/ { cols = 4; width = length($0) }
+        /^File +blank +comment +code$/ { cols = 3; width = length($0) }
+        /^$/ { cols = 0 }
+        !cols || /^-+$/ { print; next }
+        {
+            name = $0
+            for (i = 0; i < cols; i++) sub(/ +[^ ]+$/, "", name)
+            line = sprintf("%-" (width - 12 * cols) "s", name)
+            if (cols == 4) line = line sprintf("%12s", $(NF - 3))
+            for (i = 0; i < 3; i++) line = line sprintf("%12s", $(NF - i))
+            print line
+        }
+    '
+}
+
+cloc \
     --exclude-dir='.devbox,.idea,.vscode,.terraform,build,dist,out,target' \
     --not-match-f='^devbox\.(json|lock)$|\.iml$|^gradlew(\.bat)?$' \
     --exclude-lang='AsciiDoc,CSV,INI,JSON,JSON5,Markdown,Properties,reStructuredText,SVG,Text,TOML,XML,YAML' \
-    "${@:-.}"
+    "${@:-.}" | reorder_columns
