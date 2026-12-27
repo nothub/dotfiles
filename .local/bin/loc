@@ -4,6 +4,6 @@ set -eu -o pipefail
 
 exec cloc \
     --exclude-dir='.devbox,.idea,.vscode,.terraform,build,dist,out,target' \
-    --not-match-f='^devbox\.(json|lock)$|\.iml$' \
+    --not-match-f='^devbox\.(json|lock)$|\.iml$|^gradlew(\.bat)?$' \
     --exclude-lang='AsciiDoc,CSV,INI,JSON,JSON5,Markdown,Properties,reStructuredText,SVG,Text,TOML,XML,YAML' \
     "${@:-.}"
