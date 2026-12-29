@@ -22,7 +22,9 @@ cleanup() {
     docker rm -f "${TUNNEL_NAME}" "${CADDY_NAME}" > /dev/null 2>&1 || true
     docker network rm "${NET_NAME}" > /dev/null 2>&1 || true
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 command -v docker > /dev/null || {
     echo "docker not found: install it (https://docs.docker.com/engine/install/)" >&2
@@ -56,7 +58,6 @@ url_found=""
 for _ in $(seq 1 30); do
     tunnel_url="$(docker logs "${TUNNEL_NAME}" 2>&1 | grep -o 'https://[a-zA-Z0-9.-]*\.trycloudflare\.com' | head -n1 || true)"
     if test -n "${tunnel_url}"; then
-        echo "${tunnel_url}"
         url_found=1
         break
     fi
@@ -72,8 +73,28 @@ test -n "${url_found}" || {
     exit 1
 }
 
+# Cloudflare can take minutes to publish the DNS record of a new quick tunnel:
+# https://github.com/cloudflare/cloudflared/issues/1835
+# Ask its nameserver directly, so no resolver caches the NXDOMAIN.
+echo "waiting for DNS record, this can take minutes..." >&2
+deadline=$((SECONDS + 900))
+until docker exec "${CADDY_NAME}" nslookup -type=a \
+    "${tunnel_url#https://}" kevin.ns.cloudflare.com > /dev/null 2>&1; do
+    test -n "$(docker ps -q --filter "name=^${TUNNEL_NAME}\$")" || {
+        echo "cloudflared container exited unexpectedly:" >&2
+        docker logs "${TUNNEL_NAME}" >&2
+        exit 1
+    }
+    test "${SECONDS}" -lt "${deadline}" || {
+        echo "no DNS record after 15 minutes, the URL may not work yet" >&2
+        break
+    }
+    sleep 5
+done
+echo "${tunnel_url}"
+
 docker logs --follow "${TUNNEL_NAME}" >&2 &
 tail_pid=$!
-trap 'kill "${tail_pid}" 2>/dev/null || true; cleanup' EXIT INT TERM
+trap 'kill "${tail_pid}" 2>/dev/null || true; cleanup' EXIT
 
 docker wait "${TUNNEL_NAME}" > /dev/null
