@@ -49,7 +49,7 @@ test -n "$(docker ps -q --filter "name=^${CADDY_NAME}\$")" || {
 }
 
 docker run --detach --name "${TUNNEL_NAME}" --network "${NET_NAME}" \
-    cloudflare/cloudflared:latest tunnel --url "http://${CADDY_NAME}:80" > /dev/null
+    cloudflare/cloudflared:latest tunnel --protocol http2 --url "http://${CADDY_NAME}:80" > /dev/null
 
 echo "waiting for tunnel URL..." >&2
 url_found=""
